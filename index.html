@@ -1,0 +1,1212 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PDV, Orçamento, Relatórios & Fechamento de Caixa</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff !important; color: #000 !important; }
+      .print-break { break-inside: avoid; }
+    }
+    .safe-bottom {
+      padding-bottom: max(1rem, env(safe-area-inset-bottom));
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen font-sans antialiased pb-24">
+
+  <!-- Topo Fixo Estilo App PDV -->
+  <header class="bg-slate-900 text-white sticky top-0 z-30 shadow-md no-print">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center text-base shrink-0">
+          PDV
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm sm:text-lg font-bold truncate">Caixa, Orçamento & Relatórios</h1>
+            <span id="syncPill" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 shrink-0">
+              Firebase
+            </span>
+          </div>
+          <p id="activeShiftLabel" class="text-xs text-slate-400 truncate">Turno aberto • Sem comanda selecionada</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" onclick="openNewOrderModal()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs sm:text-sm px-3 py-2 rounded-xl transition cursor-pointer">
+          + Comanda
+        </button>
+        <button type="button" onclick="switchTab('settings')" class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium px-3 py-2 rounded-xl transition cursor-pointer">
+          Ajustes
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto p-4 sm:p-6 space-y-6">
+
+    <!-- ABA 1: COMANDAS & LANÇAMENTOS -->
+    <section id="tab-orders" class="space-y-5">
+      <!-- KPIs Principais do Turno -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+          <span class="text-xs font-semibold text-slate-400 uppercase">Comandas Abertas</span>
+          <p id="kpiOpenOrders" class="text-2xl font-black text-slate-900 mt-1">0</p>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+          <span class="text-xs font-semibold text-slate-400 uppercase">Vendas Fechadas</span>
+          <p id="kpiTurnoSales" class="text-2xl font-black text-slate-900 mt-1">R$ 0,00</p>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+          <span class="text-xs font-semibold text-slate-400 uppercase">Comissões (10%)</span>
+          <p id="kpiTurnoComm" class="text-2xl font-black text-emerald-600 mt-1">R$ 0,00</p>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+          <span class="text-xs font-semibold text-slate-400 uppercase">Retenção Casa (10%)</span>
+          <p id="kpiTurnoHouse" class="text-2xl font-black text-indigo-600 mt-1">R$ 0,00</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Lista de Comandas / Mesas -->
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold text-slate-900">Mesas & Comandas</h2>
+            <span class="text-xs text-slate-500">Toque para lançar</span>
+          </div>
+          <div id="ordersGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-3"></div>
+        </div>
+
+        <!-- Workspace da Comanda Ativa -->
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h2 id="selectedOrderTitle" class="text-lg font-bold text-slate-900">Selecione ou crie uma comanda</h2>
+              <p id="selectedOrderMeta" class="text-xs text-slate-500">Atendente e itens ficam vinculados ao fechamento</p>
+            </div>
+            <div id="selectedOrderActions" class="hidden flex items-center gap-2">
+              <button type="button" onclick="openCloseOrderModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition cursor-pointer">
+                Fechar Conta
+              </button>
+              <button type="button" onclick="cancelActiveOrder()" class="bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold px-3 py-2 rounded-xl transition cursor-pointer">
+                Cancelar
+              </button>
+            </div>
+          </div>
+
+          <div id="noOrderSelectedBox" class="py-10 text-center space-y-3">
+            <p class="text-sm text-slate-500">Nenhuma comanda aberta selecionada no momento.</p>
+            <button type="button" onclick="openNewOrderModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition cursor-pointer">
+              Abrir Nova Mesa / Comanda
+            </button>
+          </div>
+
+          <div id="activeOrderWorkspace" class="hidden space-y-5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+              <div>
+                <label for="orderAttendantInput" class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Atendente Responsável</label>
+                <input id="orderAttendantInput" type="text" placeholder="Nome do atendente"
+                  class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <div>
+                <label for="orderLabelInput" class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Identificação (Mesa / Comanda)</label>
+                <input id="orderLabelInput" type="text" placeholder="Ex: Mesa 04 ou Comanda 12"
+                  class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold uppercase tracking-wide text-amber-900">Cervejas (Lançamento Rápido)</span>
+                <span class="text-[11px] text-slate-500">10% comissão • Conferência por fichas no fechamento</span>
+              </div>
+              <div id="quickBeersGrid" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5"></div>
+            </div>
+
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+              <span class="text-xs font-bold uppercase tracking-wide text-slate-700">Comidas, Pratos e Outros Itens</span>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <input id="customItemName" type="text" placeholder="Item (ex: Porção, Refri)"
+                  class="sm:col-span-1 bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                <select id="customItemCat" class="bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="comida">Comidas</option>
+                  <option value="outros">Outros</option>
+                </select>
+                <div class="flex gap-2">
+                  <input id="customItemPrice" type="number" step="0.01" min="0" placeholder="Valor R$"
+                    class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                  <button type="button" onclick="addCustomItemToOrder()" class="bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold px-3.5 rounded-xl transition cursor-pointer shrink-0">
+                    + Add
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="border border-slate-200 rounded-xl overflow-hidden">
+              <div class="bg-slate-50 px-4 py-2.5 border-b border-slate-200 flex items-center justify-between text-xs font-bold text-slate-600 uppercase">
+                <span>Itens Lançados</span>
+                <span>Subtotal</span>
+              </div>
+              <div id="orderItemsList" class="divide-y divide-slate-100 max-h-60 overflow-y-auto"></div>
+              <div class="bg-slate-900 text-white px-4 py-3.5 flex items-center justify-between">
+                <div>
+                  <span class="text-xs text-slate-400 block">Total da Comanda</span>
+                  <strong id="orderGrandTotal" class="text-xl font-black text-amber-400">R$ 0,00</strong>
+                </div>
+                <div class="text-right">
+                  <span class="text-xs text-slate-400 block">Comissão Base (10%)</span>
+                  <strong id="orderBaseComm" class="text-base font-bold text-emerald-400">R$ 0,00</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 2: ORÇAMENTO (META DO TURNO / PROJEÇÃO) -->
+    <section id="tab-budget" class="hidden space-y-5">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">Orçamento & Meta do Turno</h2>
+            <p class="text-xs text-slate-500">Acompanhe a meta de faturamento, despesas previstas e margem líquida estimada</p>
+          </div>
+          <span id="budgetStatusBadge" class="text-xs font-bold px-3 py-1 rounded-full bg-indigo-100 text-indigo-800 self-start">Em acompanhamento</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label for="budgetGoalInput" class="block text-xs font-bold uppercase text-slate-500 mb-1">Meta de Vendas do Turno (R$)</label>
+            <input id="budgetGoalInput" type="number" step="0.01" min="0" value="1500.00"
+              class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="budgetExpensesInput" class="block text-xs font-bold uppercase text-slate-500 mb-1">Despesas / Custos Previstos (R$)</label>
+            <input id="budgetExpensesInput" type="number" step="0.01" min="0" value="250.00"
+              class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex flex-col justify-center">
+            <span class="text-xs font-semibold text-slate-500">Atingimento da Meta</span>
+            <strong id="budgetProgressPct" class="text-2xl font-black text-indigo-600 mt-0.5">0%</strong>
+          </div>
+        </div>
+
+        <!-- Barra de Progresso -->
+        <div class="space-y-2">
+          <div class="w-full h-3.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+            <div id="budgetProgressBar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%;"></div>
+          </div>
+          <div class="flex justify-between text-xs text-slate-500">
+            <span>Realizado: <strong id="budgetRealizedText" class="text-slate-800">R$ 0,00</strong></span>
+            <span>Falta p/ Meta: <strong id="budgetRemainingText" class="text-slate-800">R$ 0,00</strong></span>
+          </div>
+        </div>
+
+        <!-- Resumo Orçamentário Estimado -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+          <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4">
+            <span class="text-xs font-bold uppercase text-emerald-900">Receita Bruta Fechada</span>
+            <p id="budGrossRevenue" class="text-xl font-black text-emerald-700 mt-1">R$ 0,00</p>
+          </div>
+          <div class="bg-amber-50/70 border border-amber-200 rounded-xl p-4">
+            <span class="text-xs font-bold uppercase text-amber-900">Comissões + Custos Previstos</span>
+            <p id="budOutflows" class="text-xl font-black text-amber-800 mt-1">R$ 0,00</p>
+          </div>
+          <div class="bg-slate-900 text-white rounded-xl p-4">
+            <span class="text-xs font-bold uppercase text-slate-400">Saldo Líquido Estimado</span>
+            <p id="budNetBalance" class="text-xl font-black text-amber-400 mt-1">R$ 0,00</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 3: RELATÓRIOS & FECHAMENTO DE CAIXA -->
+    <section id="tab-reports" class="hidden space-y-5">
+      <!-- Fechamento de Caixa do Turno -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-5 print-break">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 pb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">Fechamento de Caixa & Relatórios</h2>
+            <p class="text-xs text-slate-500">Conferência de fundo de caixa, vendas por categoria, comissões e sobra/falta em dinheiro</p>
+          </div>
+          <div class="flex flex-wrap gap-2 no-print">
+            <button type="button" onclick="copyShiftWhatsApp()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition cursor-pointer">
+              Copiar Resumo WhatsApp
+            </button>
+            <button type="button" onclick="window.print()" class="bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition cursor-pointer">
+              Imprimir / PDF
+            </button>
+            <button type="button" onclick="clearShiftClosings()" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold px-3.5 py-2 rounded-xl transition cursor-pointer">
+              Zerar Turno
+            </button>
+          </div>
+        </div>
+
+        <!-- Filtro por Data & Resumo por Forma de Pagamento -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 bg-slate-50 border border-slate-200 rounded-2xl p-4 no-print">
+          <div class="lg:col-span-4">
+            <label for="reportDateFilter" class="block text-xs font-bold uppercase text-slate-500 mb-1">Filtrar por Data</label>
+            <input id="reportDateFilter" type="date"
+              class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <button type="button" onclick="clearReportDateFilter()" class="mt-1.5 text-xs text-indigo-600 hover:underline cursor-pointer">
+              Mostrar todas as datas
+            </button>
+          </div>
+          <div class="lg:col-span-8 grid grid-cols-3 gap-2.5">
+            <div class="bg-white border border-slate-200 rounded-xl p-3">
+              <span class="text-[11px] font-bold uppercase text-slate-400 block">Dinheiro</span>
+              <strong id="paySumCash" class="text-base font-black text-slate-900 mt-0.5">R$ 0,00</strong>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-3">
+              <span class="text-[11px] font-bold uppercase text-slate-400 block">Pix</span>
+              <strong id="paySumPix" class="text-base font-black text-emerald-700 mt-0.5">R$ 0,00</strong>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-3">
+              <span class="text-[11px] font-bold uppercase text-slate-400 block">Cartão</span>
+              <strong id="paySumCard" class="text-base font-black text-indigo-700 mt-0.5">R$ 0,00</strong>
+            </div>
+          </div>
+        </div>
+
+                <!-- Conferência de Gaveta / Caixa Físico -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-slate-50 border border-slate-200 rounded-2xl p-4">
+          <div>
+            <label for="cashOpeningInput" class="block text-xs font-bold uppercase text-slate-500 mb-1">Fundo Inicial de Caixa (R$)</label>
+            <input id="cashOpeningInput" type="number" step="0.01" min="0" value="100.00"
+              class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="cashCountedInput" class="block text-xs font-bold uppercase text-slate-500 mb-1">Valor Contado no Caixa (R$)</label>
+            <input id="cashCountedInput" type="number" step="0.01" min="0" placeholder="0,00"
+              class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div class="bg-white border border-slate-200 rounded-xl p-3 flex flex-col justify-center">
+            <span class="text-xs font-semibold text-slate-500">Diferença de Caixa (Contado vs Esperado)</span>
+            <strong id="cashDiffDisplay" class="text-lg font-black text-slate-900 mt-0.5">R$ 0,00</strong>
+            <span id="cashExpectedSub" class="text-[11px] text-slate-400">Esperado: R$ 100,00</span>
+          </div>
+        </div>
+
+        <!-- Relatório por Atendente -->
+        <div class="space-y-2">
+          <h3 class="text-sm font-bold uppercase text-slate-600">Relatório por Atendente</h3>
+          <div id="attendantReportGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <p class="text-xs text-slate-400">Sem dados de atendentes ainda.</p>
+          </div>
+        </div>
+
+        <div id="waBox" class="hidden p-4 bg-emerald-50 border border-emerald-200 rounded-xl no-print">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-emerald-900">Resumo pronto para o WhatsApp:</span>
+            <button type="button" onclick="document.getElementById('waBox').classList.add('hidden')" class="text-xs text-emerald-800 underline cursor-pointer">Fechar</button>
+          </div>
+          <textarea id="waText" rows="7" readonly class="w-full text-xs bg-white border border-emerald-300 rounded-lg p-2.5 text-slate-800"></textarea>
+        </div>
+
+        <!-- Tabela Detalhada de Fechamentos -->
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr class="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
+                <th class="py-3 px-3">Comanda / Atendente</th>
+                <th class="py-3 px-3 text-right">Vendas</th>
+                <th class="py-3 px-3">Fichas (Sis / Ent)</th>
+                <th class="py-3 px-3 text-right">Atendente</th>
+                <th class="py-3 px-3 text-right">Casa (10%)</th>
+                <th class="py-3 px-3 text-center no-print">Ação</th>
+              </tr>
+            </thead>
+            <tbody id="closingsHistoryBody" class="divide-y divide-slate-100">
+              <tr><td colspan="6" class="py-8 text-center text-slate-400">Nenhum fechamento concluído ainda.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 4: AJUSTES -->
+    <section id="tab-settings" class="hidden space-y-5">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-5">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">Configuração de Cervejas & Preços</h2>
+          <p class="text-xs text-slate-500">Define os 3 tipos de cerveja usados nos lançamentos rápidos e na conferência de fichas</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
+            <span class="text-[11px] font-bold uppercase text-amber-900">Cerveja 1</span>
+            <input id="cfgBeer1Name" type="text" value="Cerveja 1" class="w-full bg-white border border-amber-300 rounded-lg px-2.5 py-1.5 text-sm font-semibold" />
+            <input id="cfgBeer1Price" type="number" step="0.01" min="0" value="12.00" class="w-full bg-white border border-amber-300 rounded-lg px-2.5 py-1.5 text-sm font-bold" />
+          </div>
+          <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
+            <span class="text-[11px] font-bold uppercase text-amber-900">Cerveja 2</span>
+            <input id="cfgBeer2Name" type="text" value="Cerveja 2" class="w-full bg-white border border-amber-300 rounded-lg px-2.5 py-1.5 text-sm font-semibold" />
+            <input id="cfgBeer2Price" type="number" step="0.01" min="0" value="10.00" class="w-full bg-white border border-amber-300 rounded-lg px-2.5 py-1.5 text-sm font-bold" />
+          </div>
+          <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
+            <span class="text-[11px] font-bold uppercase text-amber-900">Cerveja 3</span>
+            <input id="cfgBeer3Name" type="text" value="Cerveja 3" class="w-full bg-white border border-amber-300 rounded-lg px-2.5 py-1.5 text-sm font-semibold" />
+            <input id="cfgBeer3Price" type="number" step="0.01" min="0" value="8.00" class="w-full bg-white border border-amber-300 rounded-lg px-2.5 py-1.5 text-sm font-bold" />
+          </div>
+        </div>
+
+        <div class="border-t border-slate-100 pt-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Firebase Firestore</h3>
+              <p class="text-xs text-slate-500">Projeto padrão: sistemacomissao-22b9e</p>
+            </div>
+            <button type="button" onclick="saveSettingsAndSync()" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition cursor-pointer">
+              Salvar & Sincronizar
+            </button>
+          </div>
+          <textarea id="cfgFirebaseJson" rows="5" class="w-full font-mono text-xs border border-slate-300 rounded-xl p-3"></textarea>
+          <p id="cfgStatusMsg" class="text-xs text-slate-500"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal de Fechamento de Conta com Conferência de Fichas -->
+  <div id="closeOrderModal" class="hidden fixed inset-0 z-50 bg-slate-950/70 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold">Fechar Conta & Conferir Fichas</h3>
+          <p id="modalOrderSubtitle" class="text-xs text-slate-400">Comanda</p>
+        </div>
+        <button type="button" onclick="closeCloseOrderModal()" class="text-slate-300 hover:text-white text-sm font-bold px-2 py-1 cursor-pointer">✕</button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4 text-sm">
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
+          <label for="modalPaymentMethod" class="block text-xs font-bold uppercase text-slate-700">Forma de Pagamento</label>
+          <select id="modalPaymentMethod" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="Dinheiro">Dinheiro</option>
+            <option value="Pix">Pix</option>
+            <option value="Cartão">Cartão</option>
+          </select>
+        </div>
+
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex items-center justify-between">
+          <div>
+            <span class="text-xs text-slate-500 block">Comidas + Outros (10% Atendente)</span>
+            <strong id="modalBaseSalesLabel" class="text-base font-bold text-slate-900">R$ 0,00</strong>
+          </div>
+          <div class="text-right">
+            <span class="text-xs text-slate-500 block">Comissão Base Outros</span>
+            <strong id="modalBaseCommLabel" class="text-base font-bold text-emerald-600">R$ 0,00</strong>
+          </div>
+        </div>
+
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase text-slate-700">Conferência de Fichas de Cerveja</span>
+            <span class="text-[11px] text-slate-500">Sistema x Fichas Entregues</span>
+          </div>
+          <div id="modalBeersInputs" class="space-y-2.5"></div>
+        </div>
+
+        <div class="bg-slate-900 text-white rounded-2xl p-4 space-y-2">
+          <div class="flex justify-between text-xs text-slate-300">
+            <span>Comissão Atendente (Vendas + Fichas):</span>
+            <strong id="modalAttendantTotal" class="text-emerald-400 text-base">R$ 0,00</strong>
+          </div>
+          <div class="flex justify-between text-xs text-slate-300">
+            <span>Retenção da Casa (10% Cervejas Não Entregues):</span>
+            <strong id="modalHouseTotal" class="text-indigo-300 text-base">R$ 0,00</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-4 bg-slate-50 border-t border-slate-200 flex gap-3 safe-bottom">
+        <button type="button" onclick="closeCloseOrderModal()" class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold py-3 rounded-xl text-sm cursor-pointer">
+          Voltar
+        </button>
+        <button type="button" onclick="confirmCloseOrder()" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm cursor-pointer">
+          Confirmar Fechamento
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Barra Inferior Estilo App Mobile / Tablet (4 Abas) -->
+  <nav class="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 shadow-lg z-30 no-print safe-bottom">
+    <div class="max-w-6xl mx-auto grid grid-cols-4 text-[11px] sm:text-xs font-bold">
+      <button type="button" id="nav-orders" onclick="switchTab('orders')" class="py-3 flex flex-col items-center justify-center text-indigo-600 cursor-pointer">
+        <span>Comandas</span>
+      </button>
+      <button type="button" id="nav-budget" onclick="switchTab('budget')" class="py-3 flex flex-col items-center justify-center text-slate-500 cursor-pointer">
+        <span>Orçamento</span>
+      </button>
+      <button type="button" id="nav-reports" onclick="switchTab('reports')" class="py-3 flex flex-col items-center justify-center text-slate-500 cursor-pointer">
+        <span>Relatórios</span>
+      </button>
+      <button type="button" id="nav-settings" onclick="switchTab('settings')" class="py-3 flex flex-col items-center justify-center text-slate-500 cursor-pointer">
+        <span>Ajustes</span>
+      </button>
+    </div>
+  </nav>
+
+  <script type="module">
+    import { initializeApp, getApps } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+    import {
+      getFirestore, collection, addDoc, deleteDoc, doc, onSnapshot, query, orderBy
+    } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+
+    const DEFAULT_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyBJfrmw0WhYhwlrmGTCiIiJeZsPFY6vCRw",
+      authDomain: "sistemacomissao-22b9e.firebaseapp.com",
+      projectId: "sistemacomissao-22b9e",
+      storageBucket: "sistemacomissao-22b9e.firebasestorage.app",
+      messagingSenderId: "390369318606",
+      appId: "1:390369318606:web:42aa3e49aa4895084f229f"
+    };
+
+    const STATE_KEY = 'consumer_pdv_state_v2';
+    const FB_KEY = 'consumer_pdv_fb_cfg_v2';
+
+    let db = null;
+    let unsubClosings = null;
+
+    let state = {
+      beers: [
+        { id: 'b1', name: 'Cerveja 1', price: 12.00 },
+        { id: 'b2', name: 'Cerveja 2', price: 10.00 },
+        { id: 'b3', name: 'Cerveja 3', price: 8.00 }
+      ],
+      openOrders: [
+        {
+          id: 'ord-1',
+          label: 'Mesa 01',
+          attendant: 'Atendente 1',
+          items: [
+            { id: 'it-1', kind: 'beer', beerId: 'b1', name: 'Cerveja 1', category: 'cerveja', price: 12.00, qty: 2 }
+          ]
+        }
+      ],
+      activeOrderId: 'ord-1',
+      closings: [],
+      budgetGoal: 1500.00,
+      budgetExpenses: 250.00,
+      cashOpening: 100.00,
+      cashCounted: ''
+    };
+
+    function escapeHtml(s) {
+      return String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    const brl = (n) => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+    function saveLocalState() {
+      try {
+        localStorage.setItem(STATE_KEY, JSON.stringify({
+          beers: state.beers,
+          openOrders: state.openOrders,
+          activeOrderId: state.activeOrderId,
+          closings: db ? [] : state.closings,
+          budgetGoal: state.budgetGoal,
+          budgetExpenses: state.budgetExpenses,
+          cashOpening: state.cashOpening,
+          cashCounted: state.cashCounted
+        }));
+      } catch (_) {}
+    }
+
+    function loadLocalState() {
+      try {
+        const raw = localStorage.getItem(STATE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.beers) && parsed.beers.length === 3) state.beers = parsed.beers;
+        if (Array.isArray(parsed.openOrders)) state.openOrders = parsed.openOrders;
+        if (parsed.activeOrderId) state.activeOrderId = parsed.activeOrderId;
+        if (!db && Array.isArray(parsed.closings)) state.closings = parsed.closings;
+        if (parsed.budgetGoal !== undefined) state.budgetGoal = Number(parsed.budgetGoal) || 0;
+        if (parsed.budgetExpenses !== undefined) state.budgetExpenses = Number(parsed.budgetExpenses) || 0;
+        if (parsed.cashOpening !== undefined) state.cashOpening = Number(parsed.cashOpening) || 0;
+        if (parsed.cashCounted !== undefined) state.cashCounted = parsed.cashCounted;
+      } catch (_) {}
+    }
+
+    function syncInputsFromState() {
+      document.getElementById('cfgBeer1Name').value = state.beers[0].name;
+      document.getElementById('cfgBeer1Price').value = Number(state.beers[0].price).toFixed(2);
+      document.getElementById('cfgBeer2Name').value = state.beers[1].name;
+      document.getElementById('cfgBeer2Price').value = Number(state.beers[1].price).toFixed(2);
+      document.getElementById('cfgBeer3Name').value = state.beers[2].name;
+      document.getElementById('cfgBeer3Price').value = Number(state.beers[2].price).toFixed(2);
+
+      document.getElementById('budgetGoalInput').value = state.budgetGoal;
+      document.getElementById('budgetExpensesInput').value = state.budgetExpenses;
+      document.getElementById('cashOpeningInput').value = state.cashOpening;
+      document.getElementById('cashCountedInput').value = state.cashCounted;
+    }
+
+    function getActiveOrder() {
+      return state.openOrders.find(o => o.id === state.activeOrderId) || null;
+    }
+
+    function getOrderTotals(order) {
+      let foodAndOtherTotal = 0;
+      const beerSysById = { b1: 0, b2: 0, b3: 0 };
+
+      (order.items || []).forEach(it => {
+        const sub = (Number(it.price) || 0) * (Number(it.qty) || 0);
+        if (it.kind === 'beer' && it.beerId) {
+          beerSysById[it.beerId] = (beerSysById[it.beerId] || 0) + (Number(it.qty) || 0);
+        } else {
+          foodAndOtherTotal += sub;
+        }
+      });
+
+      const beerSysTotal = state.beers.reduce((acc, b) => acc + (beerSysById[b.id] || 0) * b.price, 0);
+      const grandTotal = foodAndOtherTotal + beerSysTotal;
+      const baseOtherComm = foodAndOtherTotal * 0.10;
+      const baseBeerComm = beerSysTotal * 0.10;
+
+      return { foodAndOtherTotal, beerSysById, beerSysTotal, grandTotal, baseOtherComm, baseBeerComm };
+    }
+
+    window.switchTab = function (tabName) {
+      ['orders', 'budget', 'reports', 'settings'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tabName);
+        const nav = document.getElementById(`nav-${t}`);
+        if (nav) {
+          nav.className = t === tabName
+            ? 'py-3 flex flex-col items-center justify-center text-indigo-600 cursor-pointer'
+            : 'py-3 flex flex-col items-center justify-center text-slate-500 cursor-pointer';
+        }
+      });
+    };
+
+    window.openNewOrderModal = function () {
+      const nextNum = state.openOrders.length + 1;
+      const newOrder = {
+        id: 'ord-' + Date.now(),
+        label: `Comanda ${String(nextNum).padStart(2, '0')}`,
+        attendant: '',
+        items: []
+      };
+      state.openOrders.push(newOrder);
+      state.activeOrderId = newOrder.id;
+      saveLocalState();
+      if (document.getElementById('reportDateFilter')) {
+      document.getElementById('reportDateFilter').addEventListener('change', renderAll);
+    }
+
+        renderAll();
+      window.switchTab('orders');
+      document.getElementById('orderAttendantInput').focus();
+    };
+
+    window.selectOrder = function (id) {
+      state.activeOrderId = id;
+      saveLocalState();
+      renderAll();
+    };
+
+    window.cancelActiveOrder = function () {
+      const ord = getActiveOrder();
+      if (!ord) return;
+      state.openOrders = state.openOrders.filter(o => o.id !== ord.id);
+      state.activeOrderId = state.openOrders[0]?.id || null;
+      saveLocalState();
+      renderAll();
+    };
+
+    window.addBeerToOrder = function (beerId) {
+      const ord = getActiveOrder();
+      const beer = state.beers.find(b => b.id === beerId);
+      if (!ord || !beer) return;
+
+      const existing = ord.items.find(i => i.kind === 'beer' && i.beerId === beer.id);
+      if (existing) {
+        existing.qty += 1;
+        existing.price = beer.price;
+        existing.name = beer.name;
+      } else {
+        ord.items.push({
+          id: 'it-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          kind: 'beer',
+          beerId: beer.id,
+          name: beer.name,
+          category: 'cerveja',
+          price: beer.price,
+          qty: 1
+        });
+      }
+      saveLocalState();
+      renderAll();
+    };
+
+    window.changeItemQty = function (itemId, delta) {
+      const ord = getActiveOrder();
+      if (!ord) return;
+      const idx = ord.items.findIndex(i => i.id === itemId);
+      if (idx === -1) return;
+      ord.items[idx].qty = (Number(ord.items[idx].qty) || 0) + delta;
+      if (ord.items[idx].qty <= 0) {
+        ord.items.splice(idx, 1);
+      }
+      saveLocalState();
+      renderAll();
+    };
+
+    window.addCustomItemToOrder = function () {
+      const ord = getActiveOrder();
+      if (!ord) return;
+      const nameEl = document.getElementById('customItemName');
+      const catEl = document.getElementById('customItemCat');
+      const priceEl = document.getElementById('customItemPrice');
+
+      const name = nameEl.value.trim() || (catEl.value === 'comida' ? 'Comidas / Pratos' : 'Outros Produtos');
+      const price = Math.max(0, parseFloat(priceEl.value) || 0);
+      if (price <= 0) {
+        priceEl.focus();
+        return;
+      }
+
+      ord.items.push({
+        id: 'it-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        kind: catEl.value,
+        name,
+        category: catEl.value,
+        price,
+        qty: 1
+      });
+
+      nameEl.value = '';
+      priceEl.value = '';
+      saveLocalState();
+      renderAll();
+    };
+
+    function computeModalSummary(ord, deliveredMap) {
+      const totals = getOrderTotals(ord);
+      let beerComm = 0;
+      let excessBonus = 0;
+      let houseCut = 0;
+      let totalSysBeers = 0;
+      let totalDeliveredBeers = 0;
+
+      const beerRows = state.beers.map(b => {
+        const sysQty = totals.beerSysById[b.id] || 0;
+        const delQty = Math.max(0, parseInt(deliveredMap[b.id], 10) || 0);
+        const delivered = Math.min(sysQty, delQty);
+        const missing = Math.max(0, sysQty - delQty);
+        const excess = Math.max(0, delQty - sysQty);
+
+        beerComm += delivered * b.price * 0.10;
+        excessBonus += excess * b.price * 0.10;
+        houseCut += missing * b.price * 0.10;
+        totalSysBeers += sysQty;
+        totalDeliveredBeers += delQty;
+
+        return { id: b.id, name: b.name, price: b.price, sysQty, delQty, missing, excess };
+      });
+
+      const attendantTotal = totals.baseOtherComm + beerComm + excessBonus;
+      return {
+        foodAndOtherTotal: totals.foodAndOtherTotal,
+        baseOtherComm: totals.baseOtherComm,
+        grandTotal: totals.grandTotal,
+        beerRows,
+        totalSysBeers,
+        totalDeliveredBeers,
+        attendantTotal,
+        houseCut
+      };
+    }
+
+    function readDeliveredMapFromModal() {
+      const map = {};
+      state.beers.forEach(b => {
+        const el = document.getElementById(`delInput-${b.id}`);
+        map[b.id] = el ? Math.max(0, parseInt(el.value, 10) || 0) : 0;
+      });
+      return map;
+    }
+
+    function refreshModalCalculations() {
+      const ord = getActiveOrder();
+      if (!ord) return;
+      const deliveredMap = readDeliveredMapFromModal();
+      const s = computeModalSummary(ord, deliveredMap);
+
+      document.getElementById('modalBaseSalesLabel').textContent = brl(s.foodAndOtherTotal);
+      document.getElementById('modalBaseCommLabel').textContent = brl(s.baseOtherComm);
+      document.getElementById('modalAttendantTotal').textContent = brl(s.attendantTotal);
+      document.getElementById('modalHouseTotal').textContent = brl(s.houseCut);
+    }
+
+    window.openCloseOrderModal = function () {
+      const ord = getActiveOrder();
+      if (!ord) return;
+
+      const totals = getOrderTotals(ord);
+      document.getElementById('modalOrderSubtitle').textContent =
+        `${ord.label || 'Comanda'} • Atendente: ${ord.attendant || 'Não informado'}`;
+
+      const container = document.getElementById('modalBeersInputs');
+      container.innerHTML = state.beers.map(b => {
+        const sysQty = totals.beerSysById[b.id] || 0;
+        return `
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-3">
+            <div>
+              <p class="font-bold text-slate-900">${escapeHtml(b.name)}</p>
+              <p class="text-xs text-slate-500">Sistema: <strong>${sysQty}</strong> un (${brl(b.price)}/un)</p>
+            </div>
+            <div class="w-28">
+              <label class="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">Fichas Entregues</label>
+              <input id="delInput-${b.id}" type="number" min="0" step="1" value="${sysQty}"
+                class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-bold text-right focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      state.beers.forEach(b => {
+        const el = document.getElementById(`delInput-${b.id}`);
+        if (el) el.addEventListener('input', refreshModalCalculations);
+      });
+
+      refreshModalCalculations();
+      document.getElementById('closeOrderModal').classList.remove('hidden');
+    };
+
+    window.closeCloseOrderModal = function () {
+      document.getElementById('closeOrderModal').classList.add('hidden');
+    };
+
+    window.confirmCloseOrder = async function () {
+      const ord = getActiveOrder();
+      if (!ord) return;
+
+      const deliveredMap = readDeliveredMapFromModal();
+      const s = computeModalSummary(ord, deliveredMap);
+
+      const payEl = document.getElementById('modalPaymentMethod');
+      const paymentMethod = payEl ? payEl.value : 'Dinheiro';
+
+      const closingRecord = {
+        orderLabel: ord.label || 'Comanda',
+        attendantName: (ord.attendant || '').trim() || 'Atendente',
+        paymentMethod,
+        grandTotal: s.grandTotal,
+        foodAndOtherTotal: s.foodAndOtherTotal,
+        totalSysBeers: s.totalSysBeers,
+        totalDeliveredBeers: s.totalDeliveredBeers,
+        beerRows: s.beerRows,
+        attendantTotal: s.attendantTotal,
+        houseTotal: s.houseCut,
+        createdAt: Date.now()
+      };
+
+      if (db) {
+        try {
+          await addDoc(collection(db, 'turn_closings'), closingRecord);
+        } catch (err) {
+          alert('Erro ao salvar no Firebase: ' + err.message);
+          return;
+        }
+      } else {
+        state.closings.unshift({ id: String(Date.now()), ...closingRecord });
+      }
+
+      state.openOrders = state.openOrders.filter(o => o.id !== ord.id);
+      state.activeOrderId = state.openOrders[0]?.id || null;
+      saveLocalState();
+      window.closeCloseOrderModal();
+      renderAll();
+    };
+
+    window.deleteClosingRecord = async function (id) {
+      if (db) {
+        await deleteDoc(doc(db, 'turn_closings', id));
+      } else {
+        state.closings = state.closings.filter(c => String(c.id) !== String(id));
+        saveLocalState();
+        renderAll();
+      }
+    };
+
+    window.clearShiftClosings = async function () {
+      if (state.closings.length === 0) return;
+      if (!confirm('Deseja zerar os fechamentos listados deste turno?')) return;
+      if (db) {
+        for (const item of state.closings) {
+          try { await deleteDoc(doc(db, 'turn_closings', item.id)); } catch (_) {}
+        }
+      } else {
+        state.closings = [];
+        saveLocalState();
+        renderAll();
+      }
+    };
+
+    window.copyShiftWhatsApp = function () {
+      if (state.closings.length === 0) {
+        alert('Nenhum fechamento registrado para copiar.');
+        return;
+      }
+      let sumSales = 0, sumAtt = 0, sumHouse = 0;
+      const lines = ['*FECHAMENTO DE CAIXA E TURNO*', ''];
+      state.closings.forEach(c => {
+        sumSales += Number(c.grandTotal) || 0;
+        sumAtt += Number(c.attendantTotal) || 0;
+        sumHouse += Number(c.houseTotal) || 0;
+        lines.push(`*${c.orderLabel} - ${c.attendantName}*`);
+        lines.push(`• Vendas: ${brl(c.grandTotal)} | Fichas: ${c.totalSysBeers} sis / ${c.totalDeliveredBeers} ent`);
+        lines.push(`• Atendente: *${brl(c.attendantTotal)}* | Casa: ${brl(c.houseTotal)}`);
+        lines.push('');
+      });
+      lines.push('-----------------------');
+      lines.push(`*TOTAL VENDAS:* ${brl(sumSales)}`);
+      lines.push(`*TOTAL ATENDENTES:* ${brl(sumAtt)}`);
+      lines.push(`*TOTAL CASA (10%):* ${brl(sumHouse)}`);
+
+      const txt = lines.join('
+');
+      document.getElementById('waText').value = txt;
+      document.getElementById('waBox').classList.remove('hidden');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).catch(() => {});
+      }
+    };
+
+    window.saveSettingsAndSync = function () {
+      state.beers = [
+        {
+          id: 'b1',
+          name: document.getElementById('cfgBeer1Name').value.trim() || 'Cerveja 1',
+          price: Math.max(0, parseFloat(document.getElementById('cfgBeer1Price').value) || 0)
+        },
+        {
+          id: 'b2',
+          name: document.getElementById('cfgBeer2Name').value.trim() || 'Cerveja 2',
+          price: Math.max(0, parseFloat(document.getElementById('cfgBeer2Price').value) || 0)
+        },
+        {
+          id: 'b3',
+          name: document.getElementById('cfgBeer3Name').value.trim() || 'Cerveja 3',
+          price: Math.max(0, parseFloat(document.getElementById('cfgBeer3Price').value) || 0)
+        }
+      ];
+
+      const rawJson = document.getElementById('cfgFirebaseJson').value.trim();
+      const msgEl = document.getElementById('cfgStatusMsg');
+      if (rawJson) {
+        try {
+          const parsed = JSON.parse(rawJson);
+          localStorage.setItem(FB_KEY, JSON.stringify(parsed));
+          connectFirebase(parsed);
+          msgEl.textContent = 'Configurações salvas e Firebase conectado!';
+          msgEl.className = 'text-xs font-semibold text-emerald-600';
+        } catch (err) {
+          msgEl.textContent = 'JSON inválido: ' + err.message;
+          msgEl.className = 'text-xs font-semibold text-rose-600';
+        }
+      } else {
+        msgEl.textContent = 'Cervejas atualizadas.';
+        msgEl.className = 'text-xs font-semibold text-emerald-600';
+      }
+      saveLocalState();
+      renderAll();
+    };
+
+    function formatDateInputValue(ts) {
+      const d = new Date(ts || Date.now());
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function getFilteredClosings() {
+      const dateVal = document.getElementById('reportDateFilter')?.value || '';
+      if (!dateVal) return state.closings;
+      return state.closings.filter(c => formatDateInputValue(c.createdAt) === dateVal);
+    }
+
+    window.clearReportDateFilter = function () {
+      const inp = document.getElementById('reportDateFilter');
+      if (inp) inp.value = '';
+      renderAll();
+    };
+
+    function renderKPIsAndBudgetAndReports() {
+      const list = getFilteredClosings();
+      const sales = list.reduce((a, b) => a + (Number(b.grandTotal) || 0), 0);
+      const comm = list.reduce((a, b) => a + (Number(b.attendantTotal) || 0), 0);
+      const house = list.reduce((a, b) => a + (Number(b.houseTotal) || 0), 0);
+
+      const sumCash = list.filter(x => (x.paymentMethod || 'Dinheiro') === 'Dinheiro').reduce((a, b) => a + (Number(b.grandTotal) || 0), 0);
+      const sumPix = list.filter(x => x.paymentMethod === 'Pix').reduce((a, b) => a + (Number(b.grandTotal) || 0), 0);
+      const sumCard = list.filter(x => x.paymentMethod === 'Cartão').reduce((a, b) => a + (Number(b.grandTotal) || 0), 0);
+
+      if (document.getElementById('paySumCash')) document.getElementById('paySumCash').textContent = brl(sumCash);
+      if (document.getElementById('paySumPix')) document.getElementById('paySumPix').textContent = brl(sumPix);
+      if (document.getElementById('paySumCard')) document.getElementById('paySumCard').textContent = brl(sumCard);
+
+      document.getElementById('kpiOpenOrders').textContent = state.openOrders.length;
+      document.getElementById('kpiTurnoSales').textContent = brl(sales);
+      document.getElementById('kpiTurnoComm').textContent = brl(comm);
+      document.getElementById('kpiTurnoHouse').textContent = brl(house);
+
+      // Orçamento
+      const goal = Math.max(0, Number(state.budgetGoal) || 0);
+      const expenses = Math.max(0, Number(state.budgetExpenses) || 0);
+      const pct = goal > 0 ? Math.min(100, Math.round((sales / goal) * 100)) : 0;
+      const remaining = Math.max(0, goal - sales);
+      const outflows = comm + expenses;
+      const netBalance = sales - outflows;
+
+      document.getElementById('budgetProgressPct').textContent = `${pct}%`;
+      document.getElementById('budgetProgressBar').style.width = `${pct}%`;
+      document.getElementById('budgetRealizedText').textContent = brl(sales);
+      document.getElementById('budgetRemainingText').textContent = brl(remaining);
+      document.getElementById('budGrossRevenue').textContent = brl(sales);
+      document.getElementById('budOutflows').textContent = brl(outflows);
+      document.getElementById('budNetBalance').textContent = brl(netBalance);
+      document.getElementById('budgetStatusBadge').textContent =
+        goal > 0 && sales >= goal ? 'Meta Atingida!' : 'Em acompanhamento';
+
+      // Fechamento de Caixa Físico
+      const opening = Math.max(0, Number(state.cashOpening) || 0);
+      const expectedCash = opening + sales;
+      const hasCounted = state.cashCounted !== '' && state.cashCounted !== null && state.cashCounted !== undefined;
+      const counted = hasCounted ? Math.max(0, Number(state.cashCounted) || 0) : expectedCash;
+      const diff = counted - expectedCash;
+
+      const diffEl = document.getElementById('cashDiffDisplay');
+      diffEl.textContent = `${diff > 0 ? '+' : ''}${brl(diff)}`;
+      diffEl.className = diff > 0
+        ? 'text-lg font-black text-emerald-600 mt-0.5'
+        : diff < 0
+        ? 'text-lg font-black text-rose-600 mt-0.5'
+        : 'text-lg font-black text-slate-900 mt-0.5';
+      document.getElementById('cashExpectedSub').textContent = `Esperado: ${brl(expectedCash)} (Fundo ${brl(opening)} + Vendas ${brl(sales)})`;
+
+      // Relatório por Atendente
+      const byAtt = {};
+      list.forEach(c => {
+        const name = c.attendantName || 'Atendente';
+        if (!byAtt[name]) byAtt[name] = { name, count: 0, sales: 0, comm: 0 };
+        byAtt[name].count += 1;
+        byAtt[name].sales += Number(c.grandTotal) || 0;
+        byAtt[name].comm += Number(c.attendantTotal) || 0;
+      });
+      const attList = Object.values(byAtt);
+      const attGrid = document.getElementById('attendantReportGrid');
+      if (attList.length === 0) {
+        attGrid.innerHTML = '<p class="text-xs text-slate-400">Sem dados de atendentes ainda.</p>';
+      } else {
+        attGrid.innerHTML = attList.map(a => `
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+            <div class="flex items-center justify-between">
+              <strong class="text-sm font-bold text-slate-900">${escapeHtml(a.name)}</strong>
+              <span class="text-[11px] font-semibold text-slate-500">${a.count} ${a.count === 1 ? 'conta' : 'contas'}</span>
+            </div>
+            <p class="text-xs text-slate-500 mt-1">Vendas: <strong class="text-slate-800">${brl(a.sales)}</strong></p>
+            <p class="text-xs text-slate-500">Comissão: <strong class="text-emerald-700 text-sm">${brl(a.comm)}</strong></p>
+          </div>
+        `).join('');
+      }
+    }
+
+    function renderOrdersGrid() {
+      const grid = document.getElementById('ordersGrid');
+      if (state.openOrders.length === 0) {
+        grid.innerHTML = '<p class="col-span-2 text-xs text-slate-400 py-6 text-center">Nenhuma comanda aberta.</p>';
+        return;
+      }
+      grid.innerHTML = state.openOrders.map(o => {
+        const t = getOrderTotals(o);
+        const isSel = o.id === state.activeOrderId;
+        return `
+          <button type="button" onclick="selectOrder('${escapeHtml(o.id)}')"
+            class="text-left p-3.5 rounded-2xl border transition cursor-pointer ${isSel ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-slate-50 hover:bg-slate-100 text-slate-900 border-slate-200'}">
+            <div class="flex items-center justify-between gap-1">
+              <span class="font-bold text-sm truncate">${escapeHtml(o.label)}</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${isSel ? 'bg-amber-400 text-slate-950' : 'bg-emerald-100 text-emerald-800'}">Aberta</span>
+            </div>
+            <p class="text-xs mt-1 truncate ${isSel ? 'text-slate-300' : 'text-slate-500'}">${escapeHtml(o.attendant || 'Sem atendente')}</p>
+            <p class="text-sm font-black mt-2 ${isSel ? 'text-amber-300' : 'text-slate-900'}">${brl(t.grandTotal)}</p>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderActiveWorkspace() {
+      const ord = getActiveOrder();
+      const noBox = document.getElementById('noOrderSelectedBox');
+      const ws = document.getElementById('activeOrderWorkspace');
+      const acts = document.getElementById('selectedOrderActions');
+
+      if (!ord) {
+        noBox.classList.remove('hidden');
+        ws.classList.add('hidden');
+        acts.classList.add('hidden');
+        document.getElementById('selectedOrderTitle').textContent = 'Selecione ou crie uma comanda';
+        document.getElementById('activeShiftLabel').textContent = 'Turno aberto • Sem comanda selecionada';
+        return;
+      }
+
+      noBox.classList.add('hidden');
+      ws.classList.remove('hidden');
+      acts.classList.remove('hidden');
+
+      document.getElementById('selectedOrderTitle').textContent = ord.label;
+      document.getElementById('activeShiftLabel').textContent = `Ativa: ${ord.label} (${ord.attendant || 'sem atendente'})`;
+
+      const attInput = document.getElementById('orderAttendantInput');
+      const lblInput = document.getElementById('orderLabelInput');
+      if (document.activeElement !== attInput) attInput.value = ord.attendant || '';
+      if (document.activeElement !== lblInput) lblInput.value = ord.label || '';
+
+      document.getElementById('quickBeersGrid').innerHTML = state.beers.map(b => `
+        <button type="button" onclick="addBeerToOrder('${escapeHtml(b.id)}')"
+          class="bg-amber-50 hover:bg-amber-100 active:scale-[0.99] border border-amber-300 rounded-xl p-3 text-left transition cursor-pointer">
+          <p class="text-xs font-extrabold text-amber-950 truncate">${escapeHtml(b.name)}</p>
+          <p class="text-sm font-black text-slate-900 mt-0.5">+ ${brl(b.price)}</p>
+        </button>
+      `).join('');
+
+      const listEl = document.getElementById('orderItemsList');
+      if (!ord.items || ord.items.length === 0) {
+        listEl.innerHTML = '<p class="p-4 text-xs text-slate-400 text-center">Nenhum item lançado nesta comanda ainda.</p>';
+      } else {
+        listEl.innerHTML = ord.items.map(it => {
+          const sub = (Number(it.price) || 0) * (Number(it.qty) || 0);
+          return `
+            <div class="px-4 py-3 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-sm font-semibold text-slate-900 truncate">${escapeHtml(it.name)}</p>
+                <p class="text-[11px] text-slate-500 capitalize">${escapeHtml(it.category)} • ${brl(it.price)} un</p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button type="button" onclick="changeItemQty('${escapeHtml(it.id)}', -1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-slate-800 cursor-pointer">-</button>
+                <span class="text-xs font-bold w-6 text-center">${it.qty}</span>
+                <button type="button" onclick="changeItemQty('${escapeHtml(it.id)}', 1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-slate-800 cursor-pointer">+</button>
+                <span class="text-sm font-bold text-slate-900 w-20 text-right">${brl(sub)}</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      const t = getOrderTotals(ord);
+      document.getElementById('orderGrandTotal').textContent = brl(t.grandTotal);
+      document.getElementById('orderBaseComm').textContent = brl(t.baseOtherComm + t.baseBeerComm);
+    }
+
+    function renderClosingsTable() {
+      const list = getFilteredClosings();
+      const tbody = document.getElementById('closingsHistoryBody');
+      if (list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-slate-400">Nenhum fechamento concluído para o filtro selecionado.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = list.map(c => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-3 px-3">
+            <p class="font-bold text-slate-900">${escapeHtml(c.orderLabel)} <span class="ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">${escapeHtml(c.paymentMethod || 'Dinheiro')}</span></p>
+            <p class="text-xs text-slate-500">${escapeHtml(c.attendantName)}</p>
+          </td>
+          <td class="py-3 px-3 text-right font-semibold text-slate-800">${brl(c.grandTotal)}</td>
+          <td class="py-3 px-3 text-xs font-medium text-slate-700">${c.totalSysBeers ?? 0} / ${c.totalDeliveredBeers ?? 0}</td>
+          <td class="py-3 px-3 text-right font-extrabold text-emerald-700">${brl(c.attendantTotal)}</td>
+          <td class="py-3 px-3 text-right font-bold text-indigo-700">${brl(c.houseTotal)}</td>
+          <td class="py-3 px-3 text-center no-print">
+            <button type="button" onclick="deleteClosingRecord('${escapeHtml(c.id)}')" class="text-xs text-rose-600 hover:underline cursor-pointer">Excluir</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function renderAll() {
+      renderKPIsAndBudgetAndReports();
+      renderOrdersGrid();
+      renderActiveWorkspace();
+      renderClosingsTable();
+    }
+
+    document.getElementById('orderAttendantInput').addEventListener('input', (e) => {
+      const ord = getActiveOrder();
+      if (!ord) return;
+      ord.attendant = e.target.value;
+      saveLocalState();
+      renderOrdersGrid();
+    });
+
+    document.getElementById('orderLabelInput').addEventListener('input', (e) => {
+      const ord = getActiveOrder();
+      if (!ord) return;
+      ord.label = e.target.value;
+      document.getElementById('selectedOrderTitle').textContent = ord.label || 'Comanda';
+      saveLocalState();
+      renderOrdersGrid();
+    });
+
+    ['budgetGoalInput', 'budgetExpensesInput', 'cashOpeningInput', 'cashCountedInput'].forEach(id => {
+      document.getElementById(id).addEventListener('input', () => {
+        state.budgetGoal = Math.max(0, parseFloat(document.getElementById('budgetGoalInput').value) || 0);
+        state.budgetExpenses = Math.max(0, parseFloat(document.getElementById('budgetExpensesInput').value) || 0);
+        state.cashOpening = Math.max(0, parseFloat(document.getElementById('cashOpeningInput').value) || 0);
+        state.cashCounted = document.getElementById('cashCountedInput').value;
+        saveLocalState();
+        renderKPIsAndBudgetAndReports();
+      });
+    });
+
+    function connectFirebase(cfg) {
+      if (unsubClosings) {
+        unsubClosings();
+        unsubClosings = null;
+      }
+      try {
+        const app = getApps().length ? getApps()[0] : initializeApp(cfg);
+        db = getFirestore(app);
+        document.getElementById('syncPill').textContent = `Firebase (${cfg.projectId})`;
+        document.getElementById('syncPill').className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 shrink-0';
+
+        const q = query(collection(db, 'turn_closings'), orderBy('createdAt', 'desc'));
+        unsubClosings = onSnapshot(q, (snap) => {
+          state.closings = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          renderKPIsAndBudgetAndReports();
+          renderClosingsTable();
+        }, (err) => {
+          document.getElementById('syncPill').textContent = 'Erro Firestore';
+          document.getElementById('syncPill').className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 shrink-0';
+          document.getElementById('cfgStatusMsg').textContent = 'Firestore: ' + err.message;
+        });
+      } catch (_) {}
+    }
+
+    loadLocalState();
+    syncInputsFromState();
+
+    let fbCfg = DEFAULT_FIREBASE_CONFIG;
+    try {
+      const savedFb = localStorage.getItem(FB_KEY);
+      if (savedFb) fbCfg = JSON.parse(savedFb);
+    } catch (_) {}
+
+    document.getElementById('cfgFirebaseJson').value = JSON.stringify(fbCfg, null, 2);
+    connectFirebase(fbCfg);
+    renderAll();
+  </script>
+</body>
+</html>
